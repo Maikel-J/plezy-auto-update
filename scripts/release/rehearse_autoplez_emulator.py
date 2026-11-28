@@ -235,8 +235,15 @@ def current(which):
 
 
 def launch():
-    shell("am", "force-stop", APP)
-    shell("monkey", "-p", APP, "-c", "android.intent.category.LAUNCHER", "1")
+    args = ("-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER", "-p", APP)
+    resolved = shell("cmd", "package", "resolve-activity", "--brief", *args)
+    component = resolved.splitlines()[-1].strip()
+    if not re.fullmatch(re.escape(APP) + r"/[.\w$]+", component):
+        raise RuntimeError(f"Unexpected rehearsal launcher: {component}")
+    result = shell("am", "start", "-W", *args, "-n", component, timeout=35)
+    print(result, flush=True)
+    if not re.search(r"^Status: ok\s*$", result, re.M):
+        raise RuntimeError("Android did not confirm the launch")
 
 
 @contextlib.contextmanager
@@ -373,11 +380,13 @@ def test_device(tmp: Path, emulator):
         start_update()
         tap(("Update", "Install"), INSTALLER, timeout=150)
         current("B")
-        # Package Manager may report B before the confirmation activity has
-        # finished. Wait for installer success and relaunch through its Open
-        # button so its foreground activity cannot cover the new app.
+        # Leave the native installer entirely before resolving the newly
+        # installed launcher; do not rely on the installer's cached Open intent.
         visible(("App installed.", "App installed"), INSTALLER)
-        tap(("Open",), INSTALLER)
+        tap(("Done",), INSTALLER)
+        poll("Android installer not foreground",
+             lambda: not any(n.get("package") in INSTALLER for n in nodes()), 30)
+        launch()
         visible(("Rehearsal version 2.26.1",))
         visible(("Debug logging is ON",))
         if hits != {"latest": 2, "apk": 2}:
@@ -426,6 +435,12 @@ def main():
                     print("\n".join(brief[-35:]), flush=True)
                 except (OSError, subprocess.SubprocessError, ET.ParseError):
                     pass
+                for args in (("logcat", "-b", "crash", "-d", "-t", "60"),
+                             ("logcat", "-d", "-t", "180", "-s", "Flutter:E", "flutter:E", "AndroidRuntime:E")):
+                    try:
+                        print(shell(*args)[-6000:], flush=True)
+                    except (OSError, subprocess.SubprocessError):
+                        pass
                 raise
             finally:
                 emulator.terminate()
