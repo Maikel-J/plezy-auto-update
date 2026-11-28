@@ -22,6 +22,7 @@ APP = "io.github.maikelj.sundock"
 REPO = "Maikel-J/sundock-media"
 ASSET = "autoplez-android-x86_64.apk"
 SERIAL = "emulator-5554"
+ 
 PORT = 18776
 VERSION = {"A": ("2.26.0", 4161), "B": ("2.26.1", 4162)}
 INSTALLER = {"com.android.packageinstaller", "com.google.android.packageinstaller",
@@ -165,8 +166,12 @@ def capture(*args: str, timeout: int = 30) -> str:
     return subprocess.check_output(args, text=True, timeout=timeout, stderr=subprocess.STDOUT).strip()
 
 
+def sdk_adb() -> str:
+    return str(Path(os.environ["ANDROID_HOME"]) / "platform-tools/adb")
+
+
 def shell(*args: str, timeout: int = 30) -> str:
-    return capture("adb", "-s", SERIAL, "shell", *args, timeout=timeout)
+    return capture(sdk_adb(), "-s", SERIAL, "shell", *args, timeout=timeout)
 
 
 def run(*args: str, timeout: int = 900, **kwargs) -> None:
@@ -323,9 +328,16 @@ def build_pair(tmp: Path):
     print(f"Actual signed APKs verified; shared throwaway fingerprint {fingerprint}", flush=True)
 
 
-def test_device(tmp: Path):
-    adb = ("adb", "-s", SERIAL)
-    poll("fresh Android emulator boot", lambda: shell("getprop", "sys.boot_completed") == "1", 240)
+def test_device(tmp: Path, emulator):
+    adb = (sdk_adb(), "-s", SERIAL)
+
+    def booted():
+        if emulator.poll() is not None:
+            raise RuntimeError(f"Android emulator exited at startup ({emulator.returncode})")
+        return shell("getprop", "sys.boot_completed", timeout=10) == "1"
+
+    poll("fresh Android emulator boot", booted, 240)
+    print("Fresh x86_64 Android emulator booted", flush=True)
     shell("input", "keyevent", "82")
     for setting in ("window_animation_scale", "transition_animation_scale", "animator_duration_scale"):
         shell("settings", "put", "global", setting, "0")
@@ -384,7 +396,14 @@ def main():
         env = os.environ | {"ANDROID_AVD_HOME": str(avd_home)}
         bin_dir = sdk / "cmdline-tools/latest/bin"
         image = "system-images;android-34;google_apis;x86_64"
-        run(str(bin_dir / "sdkmanager"), image, "--channel=0")
+        packages = [image]
+        if not Path(sdk_adb()).is_file():
+            packages.append("platform-tools")
+        if not (sdk / "emulator/emulator").is_file():
+            packages.append("emulator")
+        run(str(bin_dir / "sdkmanager"), *packages, "--channel=0")
+        print(capture(sdk_adb(), "version"), flush=True)
+        run(sdk_adb(), "start-server", timeout=30)
         run(str(bin_dir / "avdmanager"), "create", "avd", "--name", "autoplez-rehearsal", "--package", image,
             input="no\n", text=True, env=env)
         with (tmp / "emulator.log").open("w") as bootlog:
@@ -393,14 +412,14 @@ def main():
                                          "-no-boot-anim", "-gpu", "swiftshader_indirect", "-accel", "on"],
                                         stdout=bootlog, stderr=subprocess.STDOUT, env=env)
             try:
-                test_device(tmp)
+                test_device(tmp, emulator)
             except Exception:
                 # Only ephemeral synthetic system/app details are useful here.
                 print((tmp / "emulator.log").read_text()[-3000:], flush=True)
                 try:
                     brief = [f"{n.get('package')}:{n.get('text') or n.get('content-desc')}" for n in nodes()]
                     print("\n".join(brief[-35:]), flush=True)
-                except (subprocess.SubprocessError, ET.ParseError):
+                except (OSError, subprocess.SubprocessError, ET.ParseError):
                     pass
                 raise
             finally:
