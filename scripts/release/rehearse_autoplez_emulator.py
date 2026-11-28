@@ -373,7 +373,11 @@ def test_device(tmp: Path, emulator):
         start_update()
         tap(("Update", "Install"), INSTALLER, timeout=150)
         current("B")
-        launch()
+        # Package Manager may report B before the confirmation activity has
+        # finished. Wait for installer success and relaunch through its Open
+        # button so its foreground activity cannot cover the new app.
+        visible(("App installed.", "App installed"), INSTALLER)
+        tap(("Open",), INSTALLER)
         visible(("Rehearsal version 2.26.1",))
         visible(("Debug logging is ON",))
         if hits != {"latest": 2, "apk": 2}:
