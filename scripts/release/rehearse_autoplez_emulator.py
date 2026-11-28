@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import contextlib
 import hashlib
 import http.server
@@ -293,7 +294,10 @@ def build_pair(tmp: Path):
         "-keyalg", "RSA", "-keysize", "2048", "-validity", "2", "-dname", "CN=autoPlez emulator only",
         capture_output=True)
     assert not Path("android/key.properties").exists()
-    fingerprint = None
+    expected_der = subprocess.check_output((
+        "keytool", "-exportcert", "-keystore", str(key), "-storepass", password, "-alias", "emulator",
+    ), stderr=subprocess.DEVNULL)
+    fingerprint = hashlib.sha256(expected_der).hexdigest()
     for label, (version, code) in VERSION.items():
         run("flutter", "build", "apk", "--release", "--split-per-abi", "--target-platform=android-x64",
             "--target=lib/rehearsal_update_entry.dart", "--build-name=" + version, "--build-number=" + str(code - 4000),
@@ -309,11 +313,13 @@ def build_pair(tmp: Path):
         run(align, "-f", "-P", "16", "4", str(unsigned), aligned)
         run(signer, "sign", "--ks", str(key), "--ks-key-alias", "emulator", "--ks-pass", "pass:" + password,
             "--key-pass", "pass:" + password, "--out", target, aligned)
-        cert = re.findall(r"^Signer #\d+ certificate SHA-256 digest:\s*([0-9a-fA-F]{64})\s*$",
-                          capture(signer, "verify", "--print-certs", target), re.M)
-        if len(cert) != 1 or (fingerprint is not None and cert[0] != fingerprint):
-            raise RuntimeError("APK pair is not signed by the same sole rehearsal certificate")
-        fingerprint = cert[0]
+        report = capture(signer, "verify", "--verbose", "--print-certs-pem", target)
+        pem_bodies = re.findall(r"-----BEGIN CERTIFICATE-----\s*([A-Za-z0-9+/=\s]+?)-----END CERTIFICATE-----", report)
+        verified = {hashlib.sha256(base64.b64decode("".join(pem.split()), validate=True)).hexdigest()
+                    for pem in pem_bodies}
+        if verified != {fingerprint}:
+            raise RuntimeError(f"APK {label} verifier found {len(verified)} distinct certificates; expected the disposable certificate")
+        print(f"APK {label}: package, version, and disposable certificate verified", flush=True)
     print(f"Actual signed APKs verified; shared throwaway fingerprint {fingerprint}", flush=True)
 
 
