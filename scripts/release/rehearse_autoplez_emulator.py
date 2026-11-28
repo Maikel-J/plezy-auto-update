@@ -185,7 +185,8 @@ def poll(label, check, timeout=100):
             result = check()
         except (subprocess.SubprocessError, ET.ParseError):
             result = None
-        if result:
+        # An XML leaf node is a match even though ElementTree makes it falsey.
+        if result is not None and result is not False:
             return result
         time.sleep(1)
     raise RuntimeError(f"Timed out: {label}")
