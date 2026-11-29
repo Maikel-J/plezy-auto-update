@@ -690,6 +690,141 @@ def rebrand_copied_startup_diagnostics() -> None:
     replace(path, anchor, case + anchor)
 
 
+def align_available_settings() -> None:
+    settings = "lib/screens/settings/settings_screen.dart"
+    replace(settings, "        final connectedNames = <String>[\n"
+                      "          for (final info in TrackerServiceInfo.all)",
+            "        final trackers = TrackerServiceInfo.all;\n"
+            "        final connectedNames = <String>[\n"
+            "          for (final info in trackers)")
+    replace(settings,
+            "        final subtitle = connectedNames.isEmpty ? t.settings.servicesDescription : connectedNames.join(' · ');",
+            """        final subtitle = connectedNames.isNotEmpty
+            ? connectedNames.join(' · ')
+            : (trackers.isEmpty ? t.seerr.connectTitle : t.settings.servicesDescription);""")
+    hub = "lib/screens/settings/services_settings_screen.dart"
+    replace(hub, "    return FocusedScrollScaffold(",
+            "    final trackers = TrackerServiceInfo.all;\n"
+            "    return FocusedScrollScaffold(")
+    old = """            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+              child: Text(
+                t.services.hubSubtitle,
+                style: Theme.of(
+                  context,
+                ).textTheme.bodyMedium?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
+              ),
+            ),\n"""
+    replace(hub, old, "            if (trackers.isNotEmpty)\n"
+            + "".join("  " + line for line in old.splitlines(keepends=True)))
+    replace(hub, "for (final info in TrackerServiceInfo.all)", "for (final info in trackers)")
+
+    # The inherited flag remains in storage for local Android exit diagnostics.
+    # This build offers no hosted crash reports or Sentry test action.
+    replace(settings, "  static const _kCrashReporting = 'crash_reporting';\n", "")
+    replace(settings, """        SettingSwitchTile(
+          focusNode: _focusTracker.get(_kCrashReporting),
+          pref: settings.SettingsService.crashReporting,
+          icon: Symbols.monitoring_rounded,
+          title: t.settings.crashReporting,
+          subtitle: t.settings.crashReportingDescription,
+        ),\n""", "")
+    replace(settings, """        if (kDebugMode)
+          SettingNavigationTile(
+            icon: Symbols.error_rounded,
+            title: 'Test Sentry',
+            subtitle: 'Send a test error',
+            onTap: () {
+              throw Exception("Example exception");
+            },
+          ),\n""", "")
+    manifest = "android/app/src/main/AndroidManifest.xml"
+    replace(manifest, """        android:usesCleartextTraffic="true">""",
+            """        android:usesCleartextTraffic="true">
+        <provider
+            android:name="io.sentry.android.core.SentryInitProvider"
+            android:authorities="${applicationId}.SentryInitProvider"
+            tools:node="remove" />""")
+
+    tests = "test/screens/settings/settings_screen_test.dart"
+    replace(tests, "const _MigratedRow(title: 'Test Sentry', isVisible: kDebugMode)",
+            "const _MigratedRow(title: 'Test Sentry', isVisible: false)")
+    anchor = "  testWidgets('system back closes Manage Libraries without popping pushed settings', (tester) async {"
+    replace(tests, anchor, """  testWidgets('settings advertise only available integrations and local diagnostics', (tester) async {
+    final harness = await _pumpSettingsScreen(tester);
+    addTearDown(() => harness.dispose(tester));
+
+    expect(find.text(t.seerr.connectTitle), findsOneWidget);
+    expect(find.text(t.settings.servicesDescription), findsNothing);
+    expect(find.text(t.settings.crashReporting), findsNothing);
+    expect(find.text('Test Sentry'), findsNothing);
+    expect(find.text(t.settings.debugLogging), findsOneWidget);
+    expect(find.text(t.settings.viewLogs), findsOneWidget);
+
+    await tester.tap(find.text(t.settings.services));
+    await _pumpUi(tester);
+
+    expect(find.text(t.services.names.seerr), findsOneWidget);
+    expect(find.text(t.services.hubSubtitle), findsNothing);
+    for (final name in ['Trakt', t.services.names.mal, t.services.names.anilist,
+        t.services.names.simkl, t.services.names.mdblist]) {
+      expect(find.text(name), findsNothing);
+    }
+    expect(tester.takeException(), isNull);
+  });
+
+""" + anchor)
+
+
+def prepare_rehearsal_docs() -> None:
+    readme = Path("README.md")
+    inherited = readme.read_text()
+    heading = "\n## License\n"
+    marker = "\n## Acknowledgments\n"
+    if inherited.count(heading) != 1 or inherited.count(marker) != 1:
+        raise ValueError("Cannot preserve existing license and acknowledgments sections")
+    notices = inherited[inherited.index(heading):]
+    readme.write_text("""# autoPlez Android rehearsal
+
+This is an unsigned, non-distributing Android build rehearsal of the fork of
+[upstream Plezy](https://github.com/edde746/plezy). It is not an official Plezy
+release, and no autoPlez download is available from this rehearsal.
+
+See [Android update and recovery notes](docs/android-updates.md). The archived
+rehearsal recipe under scripts/release/rehearsal records how the candidate was
+prepared. Do not use the legacy repository's workflows to publish this build.
+""" + notices)
+    Path("docs/android-updates.md").write_text(f"""# autoPlez Android updates: rehearsal
+
+This document describes the tested design, not a download or release notice.
+The rehearsal is unsigned and does not publish an APK. The independent test
+application ID is {APP_ID}, separate from the legacy Android application ID.
+The updater is pinned to the rehearsal namespace {FEED}. It does not
+fall back to the legacy or upstream release feed. The namespace is provisional
+and is not a recovery link.
+
+## Future signed Android release
+
+Before making a first download available, provide the approved notice to users
+of the legacy GitHub APK. Moving from legacy Plezy to autoPlez is a separate
+installation. Keep the old app and its data until the new one works for you.
+
+The future independent feed expects APKs named autoplez-android-arm64-v8a.apk,
+autoplez-android-armeabi-v7a.apk, and autoplez-android-x86_64.apk. Use the APK for
+the device ABI. An update must use the installed autoPlez application ID and
+signing certificate, a higher numeric release version and a higher Android
+version code for that ABI. Distribute the exact source used to build the APKs,
+including the scripts and the inherited license and attribution.
+
+If a later autoPlez build cannot reach sign-in or Settings, use the verified
+independent release page to obtain a newer compatible autoPlez APK. Android
+can install it over the current autoPlez app without first opening it. If
+Android refuses, keep the existing app installed and check the ABI, version,
+app ID, and signer before trying again. This is not a way to replace legacy
+Plezy with autoPlez.
+""")
+
+
 def apply_identity() -> None:
     gradle = "android/app/build.gradle.kts"
     manifest = "android/app/src/main/AndroidManifest.xml"
@@ -728,6 +863,8 @@ def apply_identity() -> None:
     isolate_watch_together_relays()
     isolate_tracker_registrations()
     rebrand_copied_startup_diagnostics()
+    align_available_settings()
+    prepare_rehearsal_docs()
     for name, dimensions in (("sundock_launcher", (108, 108, 100)), ("sundock_tv_banner", (320, 180, 178))):
         output = Path("android/app/src/main/res/drawable") / f"{name}.xml"
         output.parent.mkdir(parents=True, exist_ok=True)

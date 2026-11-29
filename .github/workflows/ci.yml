@@ -229,6 +229,20 @@ jobs:
                       raise SystemExit(f'Unexpected Android {subcommand} in {apk}: {actual}, expected {expected}')
               with zipfile.ZipFile(apk) as archive:
                   packaged = set(archive.namelist())
+              native = {p for p in packaged if p.startswith('lib/') and p.endswith('.so')}
+              expected_native = {
+                  'libasskt.so', 'libdovi_bridge.so', 'libffmpegJNI.so',
+                  'libavcodec.so', 'libavutil.so', 'libswresample.so', 'libc++_shared.so',
+              }
+              if any(not p.startswith(f'lib/{abi}/') for p in native):
+                  raise SystemExit(f'Unexpected native ABI in {apk}: {sorted(native)}')
+              missing_native = {f'lib/{abi}/{name}' for name in expected_native} - native
+              if missing_native:
+                  raise SystemExit(f'Missing native playback libraries in {apk}: {sorted(missing_native)}')
+              print(f'Native APK inventory for {abi}: {sorted(native)}')
+              if any(p.get(android + 'name') == 'io.sentry.android.core.SentryInitProvider'
+                     for p in manifest.findall('application/provider')):
+                  raise SystemExit(f'Hosted crash initialization provider is still bundled in {apk}')
               flutter_assets = 'assets/flutter_assets/assets/'
               if flutter_assets + 'sundock_brand.svg' not in packaged:
                   raise SystemExit(f'Missing replacement Flutter logo in {apk}')
@@ -313,7 +327,8 @@ jobs:
           import tarfile
 
           required = (
-              'LICENSE', 'pubspec.yaml', 'pubspec.lock', 'scripts/codegen.sh',
+              'LICENSE', 'TRADEMARKS.md', 'README.md', 'docs/android-updates.md',
+              'pubspec.yaml', 'pubspec.lock', 'scripts/codegen.sh',
               'lib/i18n/strings_en.g.dart', 'lib/services/android_update_service.dart',
               'assets/sundock_brand.svg', 'android/app/build.gradle.kts',
               'scripts/release/rehearsal/apply_sundock_identity.py',
@@ -325,6 +340,15 @@ jobs:
                   member = archive.extractfile(name)
                   if member is None or member.read() != Path(name).read_bytes():
                       raise SystemExit(f'Source archive content differs: {name}')
+              overview = archive.extractfile('README.md').read().decode()
+              updates = archive.extractfile('docs/android-updates.md').read().decode()
+              if not overview.startswith('# autoPlez Android rehearsal\n') or '## Acknowledgments' not in overview:
+                  raise SystemExit('Missing independent source overview or inherited acknowledgments')
+              if 'play.google.com' in overview or 'ANDROID_UPDATE_REPOSITORY' in updates:
+                  raise SystemExit('Source archive still advertises a legacy storefront or updater configuration')
+              for abi in ('arm64-v8a', 'armeabi-v7a', 'x86_64'):
+                  if f'autoplez-android-{abi}.apk' not in updates:
+                      raise SystemExit(f'Source archive update notes omit {abi}')
           print('Verified exact unsigned build source snapshot and controlling scripts; nothing uploaded')
           PY
 
