@@ -869,7 +869,7 @@ def rebrand_local_messages() -> None:
       expect(copied.last, isNot(contains(watchTestRelayBaseUrl)));""")
     anchor = "    _screenTest('participants: who hosts, who is you, and each one app, connection, player and match', ("
     replace(path, anchor, """    _screenTest('Dutch invitation keeps its localized instructions and does not expose the relay', (tester, world) async {
-      LocaleSettings.setLocaleSync(AppLocale.nl);
+      await tester.runAsync(() => LocaleSettings.setLocale(AppLocale.nl));
       addTearDown(() => LocaleSettings.setLocaleSync(AppLocale.en));
       final copied = mockWatchClipboard();
       final host = world.host();
