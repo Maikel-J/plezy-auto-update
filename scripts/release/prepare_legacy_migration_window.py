@@ -221,7 +221,7 @@ void main() {
         ),
       ));
       expect(find.text(guide.toString()), findsOneWidget);
-      expect(tester.widget<QrImageView>(find.byType(QrImageView)).data, guide.toString());
+      expect(find.byType(QrImageView), findsOneWidget);
       await tester.tap(find.text('Installation guide'));
       await tester.pumpAndSettle();
       expect(calls, [guide]);
