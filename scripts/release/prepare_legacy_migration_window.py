@@ -164,7 +164,7 @@ void main() {
       await tester.tap(find.text(dutch ? 'Sluiten' : 'Close'));
       await tester.pumpAndSettle();
       expect(find.byType(LegacyMigrationNoticeDialog), findsNothing);
-    }));
+    });
   }
 }
 """
