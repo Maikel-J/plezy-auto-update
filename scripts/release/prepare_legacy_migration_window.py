@@ -50,6 +50,8 @@ def prepare():
 DIALOG = """import 'dart:io' show Platform;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../i18n/strings.g.dart';
@@ -87,35 +89,86 @@ Future<bool?> showLegacyMigrationNotice(BuildContext context) => showScopedDialo
   ),
 );
 
-class LegacyMigrationNoticeDialog extends StatelessWidget {
-  const LegacyMigrationNoticeDialog({super.key, required this.dutch, this.guide});
+class LegacyMigrationNoticeDialog extends StatefulWidget {
+  const LegacyMigrationNoticeDialog({super.key, required this.dutch, this.guide, this.launchGuide});
 
   final bool dutch;
   final Uri? guide;
+  final Future<bool> Function(Uri)? launchGuide;
+
+  @override
+  State<LegacyMigrationNoticeDialog> createState() => _LegacyMigrationNoticeDialogState();
+}
+
+class _LegacyMigrationNoticeDialogState extends State<LegacyMigrationNoticeDialog> {
+  bool _launching = false;
+  bool _couldNotOpen = false;
+
+  Future<void> _openGuide(Uri guide) async {
+    if (_launching) return;
+    setState(() {
+      _launching = true;
+      _couldNotOpen = false;
+    });
+    var opened = false;
+    try {
+      final launch = widget.launchGuide;
+      opened = await (launch == null ? launchUrl(guide, mode: LaunchMode.externalApplication) : launch(guide));
+    } on PlatformException {
+      // For example ACTIVITY_NOT_FOUND on a TV without a web browser.
+    } on MissingPluginException {
+      // The address and QR do not depend on the platform launcher.
+    } finally {
+      if (mounted) {
+        setState(() {
+          _launching = false;
+          _couldNotOpen = !opened;
+        });
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    final guideUri = guide;
+    final guideUri = widget.guide;
+    final dutch = widget.dutch;
     return AlertDialog(
       title: const Text('Updates'),
       content: SingleChildScrollView(
-        child: Text(dutch
-            ? 'De opvolger wordt een aparte Android-app. Je kunt deze app blijven gebruiken. '
-              'Installeer de nieuwe app naast deze en meld je opnieuw aan. Offline downloads gaan niet mee.'
-            : 'The successor is a separate Android app. You can keep using this app. '
-              'Install the new app alongside this one and sign in again. Offline downloads do not carry over.'),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(dutch
+                ? 'De opvolger wordt een aparte Android-app. Je kunt deze app blijven gebruiken. '
+                  'Installeer de nieuwe app naast deze en meld je opnieuw aan. Offline downloads gaan niet mee.'
+                : 'The successor is a separate Android app. You can keep using this app. '
+                  'Install the new app alongside this one and sign in again. Offline downloads do not carry over.'),
+            if (guideUri != null) ...[
+              const SizedBox(height: 12),
+              Text(dutch ? 'Scan met je telefoon of open dit adres:' : 'Scan with your phone or open this address:'),
+              const SizedBox(height: 4),
+              Text(guideUri.toString()),
+              const SizedBox(height: 8),
+              Center(
+                child: SizedBox.square(
+                  dimension: 132,
+                  child: QrImageView(data: guideUri.toString(), size: 132, backgroundColor: Colors.white),
+                ),
+              ),
+              if (_couldNotOpen)
+                Text(dutch
+                    ? 'De link kan hier niet worden geopend. Gebruik de QR-code of het adres hierboven.'
+                    : 'This device could not open the link. Use the QR code or address above.'),
+            ],
+          ],
+        ),
       ),
       actions: [
         if (guideUri != null)
           DialogActionButton(
             label: dutch ? 'Installatie-instructies' : 'Installation guide',
-            onPressed: () async {
-              if (await launchUrl(guideUri, mode: LaunchMode.externalApplication)) return;
-              if (!context.mounted) return;
-              ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(
-                content: Text(dutch ? 'De link kon niet worden geopend.' : 'Could not open the guide.'),
-              ));
-            },
+            onPressed: _launching ? null : () => _openGuide(guideUri),
           ),
         DialogActionButton(
           label: dutch ? 'Sluiten' : 'Close',
@@ -129,8 +182,10 @@ class LegacyMigrationNoticeDialog extends StatelessWidget {
 """
 
 TEST = """import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:plezy/utils/legacy_migration_notice.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 
 void main() {
   test('only the intended owner release-guide URL can be enabled', () {
@@ -148,6 +203,36 @@ void main() {
     }
   });
 
+  for (final result in ['opened', 'refused', 'no browser']) {
+    testWidgets('guide stays available when the launcher reports: $result', (tester) async {
+      final guide = legacyMigrationGuide('https://github.com/Maikel-J/sample-project/releases')!;
+      final calls = <Uri>[];
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: LegacyMigrationNoticeDialog(
+            dutch: false,
+            guide: guide,
+            launchGuide: (uri) async {
+              calls.add(uri);
+              if (result == 'no browser') throw PlatformException(code: 'ACTIVITY_NOT_FOUND');
+              return result == 'opened';
+            },
+          ),
+        ),
+      ));
+      expect(find.text(guide.toString()), findsOneWidget);
+      expect(tester.widget<QrImageView>(find.byType(QrImageView)).data, guide.toString());
+      await tester.tap(find.text('Installation guide'));
+      await tester.pumpAndSettle();
+      expect(calls, [guide]);
+      expect(find.text(guide.toString()), findsOneWidget);
+      expect(find.byType(QrImageView), findsOneWidget);
+      final failure = find.textContaining('This device could not open the link');
+      expect(failure, result == 'opened' ? findsNothing : findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   for (final dutch in [false, true]) {
     testWidgets('notice has a separate-install explanation and no download action (Dutch: $dutch)', (tester) async {
       await tester.pumpWidget(MaterialApp(home: Scaffold(body: Builder(builder: (context) {
@@ -159,6 +244,7 @@ void main() {
       await tester.tap(find.text('Show'));
       await tester.pumpAndSettle();
       expect(find.text('Updates'), findsOneWidget);
+      expect(find.byType(QrImageView), findsNothing);
       expect(find.textContaining(dutch ? 'aparte Android-app' : 'separate Android app'), findsOneWidget);
       expect(find.text(dutch ? 'Installatie-instructies' : 'Installation guide'), findsNothing);
       await tester.tap(find.text(dutch ? 'Sluiten' : 'Close'));
