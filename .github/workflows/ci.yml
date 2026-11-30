@@ -231,7 +231,7 @@ jobs:
                   packaged = set(archive.namelist())
               native = {p for p in packaged if p.startswith('lib/') and p.endswith('.so')}
               expected_native = {
-                  'libasskt.so', 'libdovi_bridge.so', 'libffmpegJNI.so',
+                  'libasskt.so', 'libdovi_bridge.so', 'libffmpegJNI.so', 'libmpv.so', 'libplayer.so',
                   'libavcodec.so', 'libavutil.so', 'libswresample.so', 'libc++_shared.so',
               }
               if any(not p.startswith(f'lib/{abi}/') for p in native):

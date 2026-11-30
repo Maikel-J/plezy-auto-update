@@ -2,7 +2,7 @@
 
 **Draft for review only, not a public announcement. No new download is available.**
 
-The unofficial Android updater fork is preparing a separate app called **autoPlez** (currently a test name). The current APK and its in-app updater stay on the old release channel. They will not offer autoPlez as a normal update.
+If you installed the Android APK from the unofficial [Plezy updater fork on GitHub](https://github.com/Maikel-J/plezy-auto-update), this notice is for you. The fork is preparing a separate app called **autoPlez** (currently a test name). The current APK and its in-app updater stay on the old release channel. They will not offer autoPlez as a normal update.
 
 When autoPlez is available, you will need to **install it once as a separate app**. Android does not transfer app data or sign-ins between these two app IDs. Keep the old app installed until you have signed in to the new app and checked that your libraries and playback work. On phones and tablets, Settings → Backup may help transfer some preferences. Save the file to a shared folder, then sign in and switch to the corresponding profile in the new app before importing. Use a separate file for each profile. Backup is not available on Android TV. autoPlez will have its own built-in updater for later autoPlez releases.
 
@@ -10,7 +10,7 @@ Before uninstalling the old app, open it while connected and confirm any recent 
 
 Existing Plezy links won’t open autoPlez. After reconnecting your server, recreate any bookmarks or shared links you want the new app to open.
 
-Watch Together in the new app requires a self-hosted Open Watch Party relay. Everyone joining a room needs the same relay configured, and existing public-relay room codes and recent rooms won't carry over.
+Watch Together in the new app requires a [self-hosted Open Watch Party relay](https://github.com/edde746/openwatchparty/blob/main/relay/README.md#self-hosting). Everyone in a room must enter the same reachable HTTPS base URL, without `/v1/ws`, in Settings → Watch Together Relay and have access to their own media. Existing public-relay room codes and recent rooms won't carry over.
 
 Trakt, MyAnimeList, AniList, Simkl and MDBList are not available in this build. Your media-server sign-ins are separate from those services.
 

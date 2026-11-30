@@ -5,6 +5,7 @@ This prototype must not be signed or distributed: the full asset and inherited
 service audit is not finished. The existing Plezy feed is never a fallback.
 """
 from pathlib import Path
+import re
 
 APP_ID = "io.github.maikelj.sundock"
 APP_NAME = "autoPlez"
@@ -677,6 +678,7 @@ def rebrand_copied_startup_diagnostics() -> None:
     });
     addTearDown(() => messenger.setMockMethodCallHandler(SystemChannels.platform, null));
     await _pumpView(tester, restartRequired: false, appVersion: 'abc1234');
+    expect(find.text('autoPlez could not start'), findsOneWidget);
     await tester.tap(find.byKey(startupFailureCopyKey));
     await tester.pump();
     expect(copied, startsWith('autoPlez startup failure\\n'));
@@ -825,6 +827,64 @@ Plezy with autoPlez.
 """)
 
 
+def rebrand_local_messages() -> None:
+    # Keep the existing translation keys, placeholders and layout. Change only
+    # room-invite text and values in the startup diagnostics namespace.
+    for path in sorted(Path("lib/i18n").glob("*.i18n.json")):
+        source = path.read_text()
+        for group in ("startup", "watchTogether"):
+            pattern = rf'(?ms)^  "{group}": \{{\n(.*?)^  \}}'
+            match = re.search(pattern, source)
+            if match is None:
+                raise ValueError(f"Missing {group} in {path}")
+            block = match[1]
+            if group == "startup":
+                updated = re.sub(r'(?m)^(\s*"[^"\n]+": )([^\n]+)$',
+                                 lambda row: row[1] + row[2].replace("Plezy", APP_NAME), block)
+            else:
+                updated, count = re.subn(r'(?m)^(\s*"inviteMessage": )([^\n]+)$',
+                                         lambda row: row[1] + row[2].replace("Plezy", APP_NAME), block)
+                if count != 1 or "${code}" not in updated:
+                    raise ValueError(f"Missing interpolated invitation in {path}")
+            if updated == block:
+                raise ValueError(f"Expected inherited branding in {group} of {path}")
+            source = source[:match.start(1)] + updated + source[match.end(1):]
+        path.write_text(source)
+
+    nl = "lib/i18n/nl.i18n.json"
+    anchor = '  "watchTogether": {\n'
+    replace(nl, anchor, anchor + '    "relayRequired": "Stel je eigen relay in bij Instellingen → Samen kijken-relay. Iedereen in een kamer moet dezelfde relay gebruiken.",\n')
+
+    replace("lib/watch_together/widgets/watch_room_sections.dart",
+            "  await Clipboard.setData(ClipboardData(text: t.watchTogether.inviteMessage(code: formattedCode)));",
+            """  final invite = t.watchTogether.inviteMessage(code: formattedCode);
+  await Clipboard.setData(ClipboardData(text: '$invite\\n\\n${t.watchTogether.relayRequired}'));""")
+
+    path = "test/watch_together/watch_together_screen_test.dart"
+    replace(path,
+            "      expect(copied.last, t.watchTogether.inviteMessage(code: 'K7M-Q2X'));",
+            """      expect(copied.last, startsWith('Join my Watch Together room in autoPlez:'));
+      expect(copied.last, contains('K7M-Q2X'));
+      expect(copied.last, endsWith(t.watchTogether.relayRequired));
+      expect(copied.last, isNot(contains(watchTestRelayBaseUrl)));""")
+    anchor = "    _screenTest('participants: who hosts, who is you, and each one app, connection, player and match', ("
+    replace(path, anchor, """    _screenTest('Dutch invitation keeps its localized instructions and does not expose the relay', (tester, world) async {
+      LocaleSettings.setLocaleSync(AppLocale.nl);
+      addTearDown(() => LocaleSettings.setLocaleSync(AppLocale.en));
+      final copied = mockWatchClipboard();
+      final host = world.host();
+      await world.settle(host.createRoom());
+      await _openScreen(tester, host);
+      await _tap(tester, find.text(t.watchTogether.shareInvite));
+      expect(copied.single, startsWith('Neem deel aan mijn Samen kijken-kamer in autoPlez:'));
+      expect(copied.single, contains('K7M-Q2X'));
+      expect(copied.single, contains('Iedereen in een kamer moet dezelfde relay gebruiken.'));
+      expect(copied.single, isNot(contains(watchTestRelayBaseUrl)));
+    });
+
+""" + anchor)
+
+
 def apply_identity() -> None:
     gradle = "android/app/build.gradle.kts"
     manifest = "android/app/src/main/AndroidManifest.xml"
@@ -863,6 +923,7 @@ def apply_identity() -> None:
     isolate_watch_together_relays()
     isolate_tracker_registrations()
     rebrand_copied_startup_diagnostics()
+    rebrand_local_messages()
     align_available_settings()
     prepare_rehearsal_docs()
     for name, dimensions in (("sundock_launcher", (108, 108, 100)), ("sundock_tv_banner", (320, 180, 178))):
