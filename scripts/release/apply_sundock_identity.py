@@ -869,7 +869,7 @@ def rebrand_local_messages() -> None:
         "accountPreferences", "addServer", "app", "appIcon", "auth",
         "companionRemote", "connections", "deepLinks", "downloads", "mediaMenu",
         "profiles", "seerr", "services", "settings", "startup", "supporter",
-        "trakt", "watchTogether",
+        "trakt", "update", "watchTogether",
     }
 
     def rebrand(value, path: tuple[str, ...]):
