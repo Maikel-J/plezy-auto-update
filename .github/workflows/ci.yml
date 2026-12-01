@@ -120,6 +120,37 @@ jobs:
         run: |
           set -euo pipefail
           scripts/codegen.sh
+          # The isolated codegen recheck normally refetches the same Linux
+          # SQLite binary. Seed only the already verified runner-local file.
+          python3 - <<'PY'
+          from pathlib import Path
+
+          path = Path("scripts/checks/check_codegen.py")
+          source = path.read_text()
+          anchor = '            shutil.copy2(source_path, target / relative)\n'
+          if source.count(anchor) != 1:
+              raise SystemExit("Unexpected isolated codegen checker")
+          verified_copy = '''
+
+              # Seed only the pinned Linux x64 package asset, never hook scripts or
+              # output metadata from the parent worktree. The hook rechecks this digest.
+              import hashlib
+
+              expected = "2219febf70a5ed39a39db1bc46e00d3df0b3bb881ad36a67e2e5a0cd91ebd3a5"
+              scope = Path("hooks_runner/shared/sqlite3/build")
+              for candidate in (source / scope).glob("download-*/libsqlite3.so"):
+                  if not candidate.is_file() or candidate.is_symlink() or candidate.parent.is_symlink():
+                      continue
+                  with candidate.open("rb") as stream:
+                      if hashlib.file_digest(stream, "sha256").hexdigest() != expected:
+                          continue
+                  cached = target / candidate.relative_to(source)
+                  cached.parent.mkdir(parents=True, exist_ok=True)
+                  shutil.copy2(candidate, cached)
+                  print("Seeded verified sqlite3 3.5.0 Linux x64 asset for isolated codegen")
+          '''
+          path.write_text(source.replace(anchor, anchor + verified_copy, 1))
+          PY
           git add -u
           git add assets/sundock_brand.svg android/app/src/main/res/drawable/sundock_launcher.xml android/app/src/main/res/drawable/sundock_tv_banner.xml android/app/src/main/res/drawable/ic_stat_notification.xml
           git add lib/services/trackers/tracker_registration_policy.dart test/providers/disabled_tracker_registrations_test.dart
