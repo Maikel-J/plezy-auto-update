@@ -115,13 +115,13 @@ jobs:
       - name: Apply the draft Sundock identity in the runner only
         run: python3 -B "$RUNNER_TEMP/apply_sundock_identity.py"
 
-      - name: Regenerate and verify draft autoPlez source
+      - name: Regenerate and verify draft Sundock source
         id: rebrand_source
         run: |
           set -euo pipefail
           scripts/codegen.sh
           git add -u
-          git add assets/sundock_brand.svg android/app/src/main/res/drawable/sundock_launcher.xml android/app/src/main/res/drawable/sundock_tv_banner.xml
+          git add assets/sundock_brand.svg android/app/src/main/res/drawable/sundock_launcher.xml android/app/src/main/res/drawable/sundock_tv_banner.xml android/app/src/main/res/drawable/ic_stat_notification.xml
           git add lib/services/trackers/tracker_registration_policy.dart test/providers/disabled_tracker_registrations_test.dart
           # Preserve the actual controlling scripts with the build tree, outside
           # .github/workflows so the archived CI recipe is never interpreted as a trigger.
@@ -130,20 +130,20 @@ jobs:
           cp "$RUNNER_TEMP/plezy-rehearsal.py" scripts/release/rehearsal/
           cp "$RUNNER_TEMP/autoplez-rehearsal-workflow.yml" scripts/release/rehearsal/
           git add scripts/release/rehearsal
-          git -c user.name='Android rebrand rehearsal' -c user.email='android-rebrand-rehearsal@users.noreply.github.com' commit -m 'test(android): overlay draft autoPlez identity in isolated runner'
+          git -c user.name='Android rebrand rehearsal' -c user.email='android-rebrand-rehearsal@users.noreply.github.com' commit -m 'test(android): overlay draft Sundock identity in isolated runner'
           test -z "$(git status --porcelain --untracked-files=no)"
           # The checker regenerates a temporary worktree of HEAD, not the working tree.
           scripts/codegen.sh --check
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
-      - name: Run draft autoPlez link and separate feed regression tests
+      - name: Run draft Sundock link and separate feed regression tests
         run: |
           flutter test --dart-define=ANDROID_UPDATE_REPOSITORY=Maikel-J/plezy-auto-update \
             test/services/deep_links test/widgets/deep_link_dialog_test.dart \
             test/services/android_update_service_test.dart test/services/update_service_test.dart \
             test/screens/settings/logs_screen_test.dart test/widgets/startup_failure_view_test.dart \
             test/services/jellyfin_auth_header_test.dart test/services/jellyfin_client_urls_test.dart \
-            test/services/plex_auth_service_test.dart \
+            test/services/plex_auth_service_test.dart test/services/settings_export_service_test.dart \
             test/watch_together test/screens/settings/settings_screen_test.dart
 
       - name: Verify inherited trackers stay disabled and catalog regressions still pass
@@ -254,6 +254,8 @@ jobs:
               if any(p.startswith('res/') and p.rsplit('/', 1)[-1].startswith(('ic_launcher', 'tv_banner'))
                      for p in packaged):
                   raise SystemExit(f'Legacy Android launcher resource is still bundled in {apk}')
+              if any(p.startswith('res/') and p.endswith('/ic_stat_notification.png') for p in packaged):
+                  raise SystemExit(f'Legacy Android status icon is still bundled in {apk}')
               aliases = manifest.findall('application/activity-alias')
               if len(aliases) != 1 or not aliases[0].get(android + 'name', '').endswith('.MainActivity'):
                   raise SystemExit(f'Expected only the default launcher alias in {apk}')
@@ -270,7 +272,7 @@ jobs:
               schemes = {entry.get(android + 'scheme') for entry in manifest.findall('.//intent-filter/data')}
               if 'sundockmedia' not in schemes or 'plezy' in schemes:
                   raise SystemExit(f'Unexpected Android URI scheme in {apk}')
-              if manifest.find('application').get(android + 'label') != 'autoPlez':
+              if manifest.find('application').get(android + 'label') != 'Sundock':
                   raise SystemExit(f'Unexpected Android app label in {apk}')
               if manifest.get('package') != app_id:
                   raise SystemExit(f'Unexpected Android app ID in {apk}')
@@ -285,7 +287,7 @@ jobs:
               if (len(providers) != 1 or providers[0].get(android + 'exported') != 'false'
                       or providers[0].get(android + 'grantUriPermissions') != 'true'):
                   raise SystemExit(f'Missing or invalid updater file provider in {apk}')
-              name = f'autoplez-android-{abi}.apk'
+              name = f'sundock-android-{abi}.apk'
               with apk.open('rb') as package:
                   digest = hashlib.file_digest(package, 'sha256').hexdigest()
               rehearsal_assets.append({
@@ -299,7 +301,7 @@ jobs:
           target.write_text(json.dumps({'assets': rehearsal_assets}))
           PY
 
-      - name: Verify the actual APK metadata against the autoPlez updater
+      - name: Verify the actual APK metadata against the Sundock updater
         run: |
           AUTOPLEZ_REHEARSAL_ASSET_JSON="$RUNNER_TEMP/autoplez-rehearsal-assets.json" \
             flutter test test/services/android_update_service_test.dart
@@ -342,12 +344,12 @@ jobs:
                       raise SystemExit(f'Source archive content differs: {name}')
               overview = archive.extractfile('README.md').read().decode()
               updates = archive.extractfile('docs/android-updates.md').read().decode()
-              if not overview.startswith('# autoPlez Android rehearsal\n') or '## Acknowledgments' not in overview:
+              if not overview.startswith('# Sundock Android rehearsal\n') or '## Acknowledgments' not in overview:
                   raise SystemExit('Missing independent source overview or inherited acknowledgments')
               if 'play.google.com' in overview or 'ANDROID_UPDATE_REPOSITORY' in updates:
                   raise SystemExit('Source archive still advertises a legacy storefront or updater configuration')
               for abi in ('arm64-v8a', 'armeabi-v7a', 'x86_64'):
-                  if f'autoplez-android-{abi}.apk' not in updates:
+                  if f'sundock-android-{abi}.apk' not in updates:
                       raise SystemExit(f'Source archive update notes omit {abi}')
           print('Verified exact unsigned build source snapshot and controlling scripts; nothing uploaded')
           PY

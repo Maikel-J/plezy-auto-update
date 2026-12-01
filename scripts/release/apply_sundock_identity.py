@@ -4,11 +4,12 @@
 This prototype must not be signed or distributed: the full asset and inherited
 service audit is not finished. The existing Plezy feed is never a fallback.
 """
+import json
 from pathlib import Path
 import re
 
 APP_ID = "io.github.maikelj.sundock"
-APP_NAME = "autoPlez"
+APP_NAME = "Sundock"
 SCHEME = "sundockmedia"
 FEED = "Maikel-J/sundock-media"
 OLD_FEED = "Maikel-J/plezy-auto-update"
@@ -148,6 +149,38 @@ def remove_legacy_launcher_art(manifest: str) -> None:
 
 
 
+def replace_status_icon() -> None:
+    # Preserve the Android resource name for any consumers. The single vector
+    # scales across densities and has transparent cutouts for a status bar.
+    res = Path("android/app/src/main/res")
+    inherited = set(res.glob("drawable-*/ic_stat_notification.png"))
+    densities = {"mdpi", "hdpi", "xhdpi", "xxhdpi", "xxxhdpi"}
+    if inherited != {res / f"drawable-{density}/ic_stat_notification.png" for density in densities}:
+        raise ValueError("Unexpected legacy status icon inventory")
+    for path in inherited:
+        path.unlink()
+    (res / "drawable/ic_stat_notification.xml").write_text("""<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#FFFFFFFF" android:pathData="M6,12A6,6 0,0 1,18 12Z M4,14H20V16H4Z M7,18H17V20H7Z"/>
+</vector>
+""")
+
+
+def rebrand_settings_export() -> None:
+    # The filename is presentation only. The serialized schema and import
+    # parsing are not changed; existing Plezy-named exports remain accepted.
+    replace("lib/services/settings_export_service.dart",
+            "return 'plezy-settings-$y$m$d.$fileExtension';",
+            "return 'sundock-settings-$y$m$d.$fileExtension';")
+    path = "test/services/settings_export_service_test.dart"
+    replace(path, r"r'^plezy-settings-\d{8}\.json$'", r"r'^sundock-settings-\d{8}\.json$'")
+    replace(path, "File('${directory.path}/settings.json')",
+            "File('${directory.path}/plezy-settings-20261129.json')")
+    replace(path, "PlatformFile(name: 'settings.json', size: await file.length(), path: file.path)",
+            "PlatformFile(name: 'plezy-settings-20261129.json', size: await file.length(), path: file.path)")
+
+
 def isolate_diagnostics() -> None:
     service = "lib/services/log_upload_service.dart"
     replace(service, "import 'plezy_server.dart';\n", "")
@@ -235,7 +268,7 @@ def isolate_updater_asset_names() -> None:
     service = Path("lib/services/android_update_service.dart")
     tests = Path("test/services/android_update_service_test.dart")
     old = "plezy-android-"
-    new = "autoplez-android-"
+    new = "sundock-android-"
     source = service.read_text()
     if source.count(old) != 2:
         raise ValueError("Unexpected updater asset name patterns")
@@ -263,7 +296,7 @@ def isolate_updater_asset_names() -> None:
         expect(assets, hasLength(3));
         for (final abi in ['arm64-v8a', 'armeabi-v7a', 'x86_64']) {
           final asset = AndroidUpdateAsset.select(assets, [abi], repository)!;
-          expect(asset.url.pathSegments.last, 'autoplez-android-$abi.apk');
+          expect(asset.url.pathSegments.last, 'sundock-android-$abi.apk');
           expect(asset.size, greaterThan(0));
           expect(asset.sha256Digest, matches(r'^[0-9a-f]{64}$'));
         }
@@ -307,7 +340,7 @@ def rebrand_media_server_identity() -> None:
       addTearDown(auth.dispose);
       final uri = Uri.parse(auth.getAuthUrl('test-pin'));
       final context = Uri.splitQueryString(uri.fragment.substring(1));
-      expect(context['context[device][product]'], 'autoPlez');
+      expect(context['context[device][product]'], 'Sundock');
       expect(context['clientID'], 'rehearsal-device');
     });
 """)
@@ -315,7 +348,7 @@ def rebrand_media_server_identity() -> None:
                        "          if (request.url.host == 'clients.plex.tv') {",
             "          hosts.add(request.url.host);\n"
             "          expect(request.headers.entries.singleWhere("
-            "(e) => e.key.toLowerCase() == 'x-plex-product').value, 'autoPlez');\n"
+            "(e) => e.key.toLowerCase() == 'x-plex-product').value, 'Sundock');\n"
             "          if (request.url.host == 'clients.plex.tv') {")
 
 
@@ -354,7 +387,7 @@ def isolate_watch_together_relays() -> None:
             "static Future<String> _appClientName() async {")
     replace("lib/watch_together/providers/watch_together_provider.dart",
             "return 'Plezy/${info.version}';",
-            "return 'autoPlez/${info.version}';")
+            "return 'Sundock/${info.version}';")
     replace("lib/watch_together/providers/watch_together_provider.dart",
             "    final base = _customRelayBaseUrl();",
             "    final base = customRelayBaseUrl;")
@@ -435,10 +468,10 @@ def isolate_watch_together_relays() -> None:
             "final rooms = RecentRoomsService.getRecentRooms(\n          profileId: profile, relayScope: relayScopeOf('https://watch.example.test'),\n        );")
     replace("test/watch_together/watch_together_provider_test.dart",
             "a display name without text is Plezy",
-            "a display name without text is autoPlez")
+            "a display name without text is Sundock")
     replace("test/watch_together/watch_together_provider_test.dart",
             "expect(h.provider.participants.single.name, 'Plezy');",
-            "expect(h.provider.participants.single.name, 'autoPlez');")
+            "expect(h.provider.participants.single.name, 'Sundock');")
     replace("test/watch_together/watch_together_provider_test.dart",
             "    test('a player opened outside a room is only remembered; another one releases it', () async {",
             "    test('create and join reject missing or inherited configuration before the party factory', () async {\n      for (final base in [null, ' ', 'nonsense', 'https://na.relay.openwatch.party']) {\n        final provider = WatchTogetherProvider(\n          customRelayBaseUrl: () => base,\n          clientName: () async => throw StateError('Client metadata must not be read'),\n          partyFactory: ({required relays, required client, required name, required resolver}) =>\n              throw StateError('Unexpected party factory'),\n        );\n        addTearDown(provider.dispose);\n        expect(provider.customRelayBaseUrl, isNull);\n        await expectLater(provider.createRoom(), _partyError(relayConfigurationRequired));\n        await expectLater(provider.joinRoom('K7M-Q2X'), _partyError(relayConfigurationRequired));\n        expect(provider.isInSession, isFalse);\n      }\n    });\n\n    test('a player opened outside a room is only remembered; another one releases it', () async {")
@@ -678,10 +711,10 @@ def rebrand_copied_startup_diagnostics() -> None:
     });
     addTearDown(() => messenger.setMockMethodCallHandler(SystemChannels.platform, null));
     await _pumpView(tester, restartRequired: false, appVersion: 'abc1234');
-    expect(find.text('autoPlez could not start'), findsOneWidget);
+    expect(find.text('Sundock could not start'), findsOneWidget);
     await tester.tap(find.byKey(startupFailureCopyKey));
     await tester.pump();
-    expect(copied, startsWith('autoPlez startup failure\\n'));
+    expect(copied, startsWith('Sundock startup failure\\n'));
     expect(copied, contains('Version: abc1234\\n'));
     expect(copied, contains('Phase: preferences\\n'));
     expect(find.byKey(startupFailureUploadKey), findsNothing);
@@ -786,17 +819,17 @@ def prepare_rehearsal_docs() -> None:
     if inherited.count(heading) != 1 or inherited.count(marker) != 1:
         raise ValueError("Cannot preserve existing license and acknowledgments sections")
     notices = inherited[inherited.index(heading):]
-    readme.write_text("""# autoPlez Android rehearsal
+    readme.write_text("""# Sundock Android rehearsal
 
 This is an unsigned, non-distributing Android build rehearsal of the fork of
 [upstream Plezy](https://github.com/edde746/plezy). It is not an official Plezy
-release, and no autoPlez download is available from this rehearsal.
+release, and no Sundock download is available from this rehearsal.
 
 See [Android update and recovery notes](docs/android-updates.md). The archived
 rehearsal recipe under scripts/release/rehearsal records how the candidate was
 prepared. Do not use the legacy repository's workflows to publish this build.
 """ + notices)
-    Path("docs/android-updates.md").write_text(f"""# autoPlez Android updates: rehearsal
+    Path("docs/android-updates.md").write_text(f"""# Sundock Android updates: rehearsal
 
 This document describes the tested design, not a download or release notice.
 The rehearsal is unsigned and does not publish an APK. The independent test
@@ -808,48 +841,57 @@ and is not a recovery link.
 ## Future signed Android release
 
 Before making a first download available, provide the approved notice to users
-of the legacy GitHub APK. Moving from legacy Plezy to autoPlez is a separate
+of the legacy GitHub APK. Moving from legacy Plezy to Sundock is a separate
 installation. Keep the old app and its data until the new one works for you.
 
-The future independent feed expects APKs named autoplez-android-arm64-v8a.apk,
-autoplez-android-armeabi-v7a.apk, and autoplez-android-x86_64.apk. Use the APK for
-the device ABI. An update must use the installed autoPlez application ID and
+The future independent feed expects APKs named sundock-android-arm64-v8a.apk,
+sundock-android-armeabi-v7a.apk, and sundock-android-x86_64.apk. Use the APK for
+the device ABI. An update must use the installed Sundock application ID and
 signing certificate, a higher numeric release version and a higher Android
 version code for that ABI. Distribute the exact source used to build the APKs,
 including the scripts and the inherited license and attribution.
 
-If a later autoPlez build cannot reach sign-in or Settings, use the verified
-independent release page to obtain a newer compatible autoPlez APK. Android
-can install it over the current autoPlez app without first opening it. If
+If a later Sundock build cannot reach sign-in or Settings, use the verified
+independent release page to obtain a newer compatible Sundock APK. Android
+can install it over the current Sundock app without first opening it. If
 Android refuses, keep the existing app installed and check the ABI, version,
 app ID, and signer before trying again. This is not a way to replace legacy
-Plezy with autoPlez.
+Plezy with Sundock.
 """)
 
 
 def rebrand_local_messages() -> None:
-    # Keep the existing translation keys, placeholders and layout. Change only
-    # room-invite text and values in the startup diagnostics namespace.
+    # Transform JSON string values only. Keep keys (including generated
+    # accessors), interpolation, and the original translations. Upstream project
+    # attribution lives outside these app messages.
+    brand = re.compile(r"plezy", re.IGNORECASE)
+    visible_groups = {
+        "accountPreferences", "addServer", "app", "appIcon", "auth",
+        "companionRemote", "connections", "deepLinks", "downloads", "mediaMenu",
+        "profiles", "seerr", "services", "settings", "startup", "supporter",
+        "trakt", "watchTogether",
+    }
+
+    def rebrand(value, path: tuple[str, ...]):
+        if isinstance(value, dict):
+            return {key: rebrand(item, (*path, key)) for key, item in value.items()}
+        if isinstance(value, list):
+            return [rebrand(item, path) for item in value]
+        if isinstance(value, str) and brand.search(value):
+            if not path or path[0] not in visible_groups or "://" in value:
+                raise ValueError(f"Unreviewed app branding at {'.'.join(path)}")
+            return brand.sub(APP_NAME, value)
+        return value
+
     for path in sorted(Path("lib/i18n").glob("*.i18n.json")):
-        source = path.read_text()
-        for group in ("startup", "watchTogether"):
-            pattern = rf'(?ms)^  "{group}": \{{\n(.*?)^  \}}'
-            match = re.search(pattern, source)
-            if match is None:
-                raise ValueError(f"Missing {group} in {path}")
-            block = match[1]
-            if group == "startup":
-                updated = re.sub(r'(?m)^(\s*"[^"\n]+": )([^\n]+)$',
-                                 lambda row: row[1] + row[2].replace("Plezy", APP_NAME), block)
-            else:
-                updated, count = re.subn(r'(?m)^(\s*"inviteMessage": )([^\n]+)$',
-                                         lambda row: row[1] + row[2].replace("Plezy", APP_NAME), block)
-                if count != 1 or "${code}" not in updated:
-                    raise ValueError(f"Missing interpolated invitation in {path}")
-            if updated == block:
-                raise ValueError(f"Expected inherited branding in {group} of {path}")
-            source = source[:match.start(1)] + updated + source[match.end(1):]
-        path.write_text(source)
+        original = json.loads(path.read_text(encoding="utf-8"))
+        updated = rebrand(original, ())
+        if updated["app"]["title"] != APP_NAME:
+            raise ValueError(f"Unexpected launcher title in {path}")
+        if "${code}" not in updated["watchTogether"]["inviteMessage"]:
+            raise ValueError(f"Missing interpolated invitation in {path}")
+        if updated != original:
+            path.write_text(json.dumps(updated, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
     nl = "lib/i18n/nl.i18n.json"
     anchor = '  "watchTogether": {\n'
@@ -863,7 +905,7 @@ def rebrand_local_messages() -> None:
     path = "test/watch_together/watch_together_screen_test.dart"
     replace(path,
             "      expect(copied.last, t.watchTogether.inviteMessage(code: 'K7M-Q2X'));",
-            """      expect(copied.last, startsWith('Join my Watch Together room in autoPlez:'));
+            """      expect(copied.last, startsWith('Join my Watch Together room in Sundock:'));
       expect(copied.last, contains('K7M-Q2X'));
       expect(copied.last, endsWith(t.watchTogether.relayRequired));
       expect(copied.last, isNot(contains(watchTestRelayBaseUrl)));""")
@@ -876,7 +918,7 @@ def rebrand_local_messages() -> None:
       await world.settle(host.createRoom());
       await _openScreen(tester, host);
       await _tap(tester, find.text(t.watchTogether.shareInvite));
-      expect(copied.single, startsWith('Neem deel aan mijn Samen kijken-kamer in autoPlez:'));
+      expect(copied.single, startsWith('Neem deel aan mijn Samen kijken-kamer in Sundock:'));
       expect(copied.single, contains('K7M-Q2X'));
       expect(copied.single, contains('Iedereen in een kamer moet dezelfde relay gebruiken.'));
       expect(copied.single, isNot(contains(watchTestRelayBaseUrl)));
@@ -917,6 +959,8 @@ def apply_identity() -> None:
     update_runtime_identity()
     apply_about_brand()
     remove_legacy_launcher_art(manifest)
+    replace_status_icon()
+    rebrand_settings_export()
     isolate_diagnostics()
     isolate_updater_asset_names()
     rebrand_media_server_identity()
